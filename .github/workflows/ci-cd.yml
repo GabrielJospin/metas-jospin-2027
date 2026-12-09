@@ -1,0 +1,110 @@
+name: CI/CD — Metas Jospin
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  test-backend:
+    name: Test Backend & Connectors (Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: services/api/requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          pip install -r services/api/requirements.txt httpx
+
+      - name: Run API, GCP Repository & Connector tests
+        run: |
+          python services/api/tests/test_api.py
+          python services/api/tests/test_gcp_repository.py
+          python services/tests/test_connectors.py
+
+  test-frontend:
+    name: Type-check & Build Frontend (Next.js)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript type-check
+        run: npx tsc --noEmit
+
+      - name: Production build check
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:8000
+          NEXT_PUBLIC_AUTH_ENABLED: "false"
+        run: npm run build
+
+  deploy-gcp:
+    name: Deploy to Google Cloud Run
+    needs: [test-backend, test-frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check if GCP credentials secret is configured
+        id: check_secrets
+        env:
+          HAS_KEY: ${{ secrets.GCP_SA_KEY != '' }}
+        run: echo "configured=$HAS_KEY" >> "$GITHUB_OUTPUT"
+
+      - name: Authenticate to Google Cloud
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Set up Cloud SDK
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Deploy API & Web Dashboard to Cloud Run
+        if: steps.check_secrets.outputs.configured == 'true'
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          GCP_REGION: southamerica-east1
+          AUTH_ENABLED: "true"
+          ALLOWED_EMAIL: ${{ secrets.ALLOWED_EMAIL }}
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          FIREBASE_AUTH_DOMAIN: ${{ secrets.FIREBASE_AUTH_DOMAIN }}
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+        run: |
+          chmod +x infra/deploy_app.sh
+          ./infra/deploy_app.sh
+
+      - name: Deploy Sync Jobs (Cloud Run Jobs)
+        if: steps.check_secrets.outputs.configured == 'true'
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          GCP_REGION: southamerica-east1
+        run: |
+          chmod +x infra/deploy_jobs.sh
+          ./infra/deploy_jobs.sh

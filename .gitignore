@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+.turbo/
+
+# Bancos locais e dados financeiros pessoais (NUNCA commitar!)
+*.db
+*.sqlite
+*.sqlite3
+data/local_dev.db
+data/migration/seed_2026.json
+data/migration/seed_private*.json
+docs/historico_conversa.md
+
+# Env, Credenciais e Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.json
+!package.json
+!package-lock.json
+!tsconfig.json
+!firestore.indexes.json
+!data/migration/seed_example.json
+
+# OS / IDE
+.DS_Store
+.vscode/
+.idea/
