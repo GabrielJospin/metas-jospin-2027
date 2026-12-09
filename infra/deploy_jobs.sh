@@ -10,28 +10,33 @@ PROJECT_ID="${GCP_PROJECT_ID:-metas-jospin}"
 REGION="${GCP_REGION:-southamerica-east1}"
 REPO_NAME="metas-jospin-jobs"
 SA_EMAIL="metas-jospin-jobs@${PROJECT_ID}.iam.gserviceaccount.com"
+SKIP_BOOTSTRAP="${SKIP_BOOTSTRAP:-false}"
 
-echo "==> 1. Habilitando Artifact Registry e Cloud Build..."
-gcloud services enable artifactregistry.googleapis.com cloudbuild.googleapis.com --project="${PROJECT_ID}"
+if [ "${SKIP_BOOTSTRAP}" != "true" ]; then
+  echo "==> 1. Habilitando Artifact Registry e Cloud Build..."
+  gcloud services enable artifactregistry.googleapis.com cloudbuild.googleapis.com --project="${PROJECT_ID}"
 
-echo "==> 2. Criando Service Account dedicada para os Jobs (idempotente)..."
-gcloud iam service-accounts describe "${SA_EMAIL}" --project="${PROJECT_ID}" >/dev/null 2>&1 \
-  || gcloud iam service-accounts create metas-jospin-jobs \
-       --display-name="Metas Jospin Sync Jobs" \
-       --project="${PROJECT_ID}"
+  echo "==> 2. Criando Service Account dedicada para os Jobs (idempotente)..."
+  gcloud iam service-accounts describe "${SA_EMAIL}" --project="${PROJECT_ID}" >/dev/null 2>&1 \
+    || gcloud iam service-accounts create metas-jospin-jobs \
+         --display-name="Metas Jospin Sync Jobs" \
+         --project="${PROJECT_ID}"
 
-for role in roles/bigquery.dataEditor roles/bigquery.jobUser roles/datastore.user roles/secretmanager.secretAccessor roles/run.invoker; do
-  gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
-    --member="serviceAccount:${SA_EMAIL}" \
-    --role="${role}" --quiet >/dev/null
-done
+  for role in roles/bigquery.dataEditor roles/bigquery.jobUser roles/datastore.user roles/secretmanager.secretAccessor roles/run.invoker; do
+    gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
+      --member="serviceAccount:${SA_EMAIL}" \
+      --role="${role}" --quiet >/dev/null
+  done
 
-echo "==> 3. Criando repositório Artifact Registry (idempotente)..."
-gcloud artifacts repositories describe "${REPO_NAME}" --location="${REGION}" --project="${PROJECT_ID}" >/dev/null 2>&1 \
-  || gcloud artifacts repositories create "${REPO_NAME}" \
-       --repository-format=docker \
-       --location="${REGION}" \
-       --project="${PROJECT_ID}"
+  echo "==> 3. Criando repositório Artifact Registry (idempotente)..."
+  gcloud artifacts repositories describe "${REPO_NAME}" --location="${REGION}" --project="${PROJECT_ID}" >/dev/null 2>&1 \
+    || gcloud artifacts repositories create "${REPO_NAME}" \
+         --repository-format=docker \
+         --location="${REGION}" \
+         --project="${PROJECT_ID}"
+else
+  echo "==> Pulando bootstrap de IAM/APIs (SKIP_BOOTSTRAP=true)."
+fi
 
 deploy_job() {
   local name="$1"
